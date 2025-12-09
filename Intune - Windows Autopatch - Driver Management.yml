@@ -1,0 +1,70 @@
+# Starter pipeline
+# Start with a minimal pipeline that you can customize to build and deploy your code.
+# Add steps that build, run tests, deploy, and more:
+# https://aka.ms/yaml
+
+
+trigger: none  # Disables automatic trigger (we're using schedules)
+schedules:
+- cron: "30 13 * * *"  
+  displayName: 'Intune - Windows autopatch - Driver Management - Daily run at 13:30pm'
+  branches:
+    include:
+    - main  
+  always: true 
+
+variables:
+- group: 'IntuneProduction'  
+- name: DayDate
+  value: $[format(pipeline.startTime, 'dd-MM-yyyy')]
+pool:
+  name: CEP-NONPROD
+
+steps:
+- task: PowerShell@2
+  displayName: 'Force install MSGraph module'
+  inputs:
+    targetType: 'inline'
+    script: 'Install-Module Microsoft.Graph -Scope CurrentUser -AllowClobber'
+    pwsh: true
+
+
+- task: PowerShell@2
+  displayName: 'Date for Artifact'
+  inputs:
+    pwsh: true
+    targetType: inline
+    script: |    
+      $date = Get-Date -Format "dd-MM-yyyy"
+      Write-Host "##vso[task.setvariable variable=sharedate]$date"
+- task: AzureCLI@2
+  displayName: 'Execute Powershell script'
+  inputs:
+    azureSubscription: 'Intune-Workplace-Production'
+    scriptType: 'ps'
+    scriptLocation: 'scriptPath'
+    scriptPath: 'WindowsAutopatch/Intune-DriverManagement-pilotCommunity1.0.ps1'
+    arguments: >
+      -Environment "PROD"
+      -ManufacturerAllowed "DELL"
+      -MinAllowed "10"
+      -UserVIP "VIP-Users"
+      -PilotCommunity "Intune - Windows Autopatch - DriverManagement"
+      -TeamsCommunity "WUFB_Pilot_Channel" 
+      -ManageTeams "No" 
+      -PilotPourcentage 10 
+    addSpnToEnvironment: true
+- task: CopyFiles@2
+  displayName: 'Collect CSV Artifacts'
+  inputs:
+    SourceFolder: '$(System.DefaultWorkingDirectory)'
+    Contents: '**/Intune-DriverManagement-*-$(sharedate).csv'
+    TargetFolder: '$(Build.ArtifactStagingDirectory)'
+    flattenFolders: true
+
+- task: PublishBuildArtifacts@1
+  displayName: 'Publish Pilot Report Artifacts'
+  inputs:
+    PathtoPublish: '$(Build.ArtifactStagingDirectory)'
+    ArtifactName: 'Intune-WindowsAutopatch'
+    publishLocation: 'Container'
